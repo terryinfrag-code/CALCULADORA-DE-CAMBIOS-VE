@@ -256,6 +256,11 @@
     .item .info { flex:1; min-width:0; overflow-wrap:anywhere; }
     .item small { display:block; color:var(--muted); }
     .item button { width:38px; height:38px; border-radius:10px; border:1px solid var(--border); background:#334155; color:var(--text); font-size:1rem; cursor:pointer; }
+      .dirs{display:flex;gap:10px;margin:6px 0 4px}
+    .dirs .dirb{flex:1;width:auto;display:flex;align-items:center;justify-content:center;gap:8px;margin:0;padding:10px 6px;border-radius:999px;border:2px solid #ffffff22;background:transparent;color:inherit;font-size:1.2rem;font-weight:800;opacity:.65;cursor:pointer}
+    .dirs .dirb.on{border-color:var(--accent);background:var(--accent);color:var(--accent-text);opacity:1}
+    .coin{display:grid;place-items:center;width:44px;height:44px;border-radius:50%;font-style:normal;font-size:1rem;font-weight:900;color:#5b3a00;background:radial-gradient(circle at 35% 30%,#fff3b0,#f5c542 55%,#c98f0a);box-shadow:inset 0 0 0 3px #a8780855,0 2px 6px #0006}
+    .coin.bs{color:#0b2a44;background:radial-gradient(circle at 35% 30%,#fff,#cfd8e3 55%,#8fa0b5)}
   </style>
 </head>
 <body>
@@ -297,11 +302,11 @@
     <div class="sync-msg" id="rate-status"></div>
 
     <div class="field">
-      <label for="direction">Sentido de conversión</label>
-      <select id="direction">
-        <option value="ves_to_rate">De Bolívares (Bs) a moneda elegida</option>
-        <option value="rate_to_ves">De moneda elegida a Bolívares (Bs)</option>
-      </select>
+      <input type="hidden" id="direction" value="ves_to_rate">
+      <div class="dirs" role="group" aria-label="¿Qué quieres convertir?">
+        <button type="button" class="dirb" data-dir="rate_to_ves" aria-pressed="false" aria-label="De dólares o euros a bolívares"><i class="coin" data-n="">$</i><span>→</span><i class="coin bs">Bs</i></button>
+        <button type="button" class="dirb on" data-dir="ves_to_rate" aria-pressed="true" aria-label="De bolívares a dólares o euros"><i class="coin bs">Bs</i><span>→</span><i class="coin" data-n="">$</i></button>
+      </div>
     </div>
 
     <div class="field">
@@ -395,6 +400,8 @@
       root.style.setProperty('--accent', cfg.accent);
       root.style.setProperty('--accent-hover', cfg.hover);
       root.style.setProperty('--accent-text', cfg.text);
+      // La monedita cambia a € cuando eliges Euro
+      document.querySelectorAll('.coin[data-n]').forEach((c) => { c.textContent = cfg.symbol + c.dataset.n; });
       root.style.setProperty('--result-color', cfg.result);
     }
 
@@ -642,7 +649,11 @@
     });
 
     document.getElementById('sync-btn').addEventListener('click', syncRatesOnline);
-    document.getElementById('direction').addEventListener('change', calculate);
+    document.querySelectorAll('.dirb').forEach((btn) => btn.addEventListener('click', () => {
+      document.getElementById('direction').value = btn.dataset.dir;
+      document.querySelectorAll('.dirb').forEach((o) => { const on = o === btn; o.classList.toggle('on', on); o.setAttribute('aria-pressed', on); });
+      calculate();
+    }));
     document.getElementById('amount').addEventListener('input', calculate);
     document.getElementById('calc-btn').addEventListener('click', calculate);
 
