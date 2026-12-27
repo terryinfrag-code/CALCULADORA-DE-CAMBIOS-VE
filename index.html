@@ -6,7 +6,7 @@
   <title>Calculadora Bs / BCV / Paralelo / Euro</title>
   <link rel="manifest" href="manifest.json" />
   <meta name="theme-color" content="#0f172a" />
-  <link rel="icon" href="icon-192.png" />
+  <link rel="icon" href="icono-192.png" />
   <style>
     :root {
       --bg: #0f172a;
@@ -299,6 +299,7 @@
       <button type="button" class="btn-sync" id="sync-btn">Actualizar (internet)</button>
     </div>
     <div class="sync-msg" id="sync-msg" role="status"></div>
+    <div class="sync-msg" style="opacity:.6;font-size:.72rem">Tasa oficial: Banco Central de Venezuela, vía <a href="https://tasadelbcv.com/" target="_blank" rel="noopener" style="color:inherit">TasadelBCV</a></div>
     <div class="sync-msg" id="rate-status"></div>
 
     <div class="field">
@@ -552,28 +553,55 @@
       msgEl.textContent = 'Buscando tasas con internet...';
       btn.disabled = true;
 
-      const base = 'https://ve.dolarapi.com/v1/';
-      const fuentes = [
-        ['bcv', 'dolares/oficial', 'Dólar BCV'],
-        ['euro', 'euros/oficial', 'Euro BCV'],
-        ['paralelo', 'dolares/paralelo', 'Paralelo']
-      ];
       const ok = [], fallo = [];
+      const pedir = async (url) => {
+        const res = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(15000) });
+        if (!res.ok) throw new Error('Sin respuesta');
+        return res.json();
+      };
+      const poner = (mode, n, fecha) => {
+        document.getElementById('rate-' + mode).value = formatRate(n);
+        valor[mode] = fecha;
+        ok.push(mode);
+      };
+      const dolarApi = 'https://ve.dolarapi.com/v1/';
 
-      await Promise.all(fuentes.map(async ([mode, ruta, nombre]) => {
+      // Tasa BCV: siempre la ÚLTIMA publicada, aunque su fecha valor todavía no haya llegado
+      const oficiales = async () => {
+        let ultima = null;
         try {
-          const res = await fetch(base + ruta, { cache: 'no-store', signal: AbortSignal.timeout(15000) });
-          if (!res.ok) throw new Error('Sin respuesta');
-          const item = await res.json();
+          const r = await pedir('https://tasadelbcv.com/api/v1/rate.json');
+          ultima = r.next || r;
+        } catch (e) {}
+        await Promise.all([['bcv', 'USD', 'dolares/oficial', 'Dólar BCV'], ['euro', 'EUR', 'euros/oficial', 'Euro BCV']].map(async ([mode, moneda, ruta, nombre]) => {
+          try {
+            let n = Number(ultima?.[moneda]), fecha = String(ultima?.effective_date || '');
+            if (!(n > 0)) {
+              // Fuente de reserva si la principal no responde
+              const item = await pedir(dolarApi + ruta);
+              n = Number(item.promedio);
+              fecha = String(item.fechaActualizacion || '').slice(0, 10);
+            }
+            if (!(n > 0)) throw new Error('Sin tasa');
+            // Nunca cambiar una tasa guardada por una más vieja
+            if (valor[mode] && fecha < valor[mode]) throw new Error('Más vieja');
+            poner(mode, n, fecha);
+          } catch (err) {
+            fallo.push(nombre);
+          }
+        }));
+      };
+      const paralelo = async () => {
+        try {
+          const item = await pedir(dolarApi + 'dolares/paralelo');
           const n = Number(item.promedio);
           if (!(n > 0)) throw new Error('Sin tasa');
-          document.getElementById('rate-' + mode).value = formatRate(n);
-          valor[mode] = String(item.fechaActualizacion || '').slice(0, 10);
-          ok.push(mode);
+          poner('paralelo', n, String(item.fechaActualizacion || '').slice(0, 10));
         } catch (err) {
-          fallo.push(nombre);
+          fallo.push('Paralelo');
         }
-      }));
+      };
+      await Promise.all([oficiales(), paralelo()]);
 
       if (ok.length) {
         saveRates(ok);

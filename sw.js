@@ -1,6 +1,6 @@
 // Guarda la app en el teléfono para que abra sin internet
-const CACHE = 'calculadora-bs-v1';
-const FILES = ['./', 'index.html', 'manifest.json', 'icon-192.png', 'icon-512.png'];
+const CACHE = 'calculadora-bs-v2';
+const FILES = ['./', 'index.html', 'manifest.json', 'icono-192.png', 'icono-512.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)));
