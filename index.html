@@ -249,6 +249,16 @@
     @keyframes fl { from { transform:translateX(-40px); opacity:0; } }
     .totales { position:sticky; top:8px; z-index:5; background:var(--input); border:2px solid #22c55e; border-radius:14px; padding:12px; margin-bottom:14px; text-align:center; }
     .totales b { display:block; font-size:1.6rem; color:#4ade80; word-break:break-word; }
+    .fijo { position:sticky; top:8px; z-index:5; background:var(--card); margin-bottom:14px; }
+    .fijo .totales { position:static; margin-bottom:0; }
+    .fijo .totales.presu { margin-bottom:8px; padding:8px 12px; }
+    .presu-fila { display:flex; align-items:center; gap:10px; }
+    .presu input { flex:1; min-width:0; padding:7px 10px; text-align:right; }
+    .presu #queda { margin-top:2px; }
+    .presu #queda b { display:inline; font-size:1rem; }
+    #queda.pasado b, #queda.pasado .result-label { color:#f87171; }
+    .almanaque { margin-top:14px; border-top:1px solid var(--border); padding-top:12px; }
+    .almanaque input { color-scheme:dark; }
     .ctab { padding:11px 6px; border-radius:12px; border:1px solid var(--border); background:var(--input); color:var(--text); font-weight:700; font-size:.86rem; cursor:pointer; }
     .ctab.on { background:var(--accent); color:var(--accent-text); border-color:var(--accent); }
     .fila { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:8px; }
@@ -325,15 +335,33 @@
       <div class="result-main" id="result-main">$ 0,00</div>
       <div class="result-sub" id="result-sub">Ingresa un monto y la tasa del día.</div>
     </div>
+    <div class="almanaque">
+      <div class="field" style="margin-bottom:8px">
+        <label for="h-fecha">📅 Calcular con la tasa BCV de otra fecha</label>
+        <input id="h-fecha" type="date">
+      </div>
+      <div class="sync-msg" id="h-msg" style="margin:0"></div>
+      <button type="button" class="btn btn-secondary" id="h-hoy" style="width:100%;margin-top:8px" hidden>↩️ Volver a la tasa de hoy</button>
+    </div>
   </div>
 
   <div class="app" id="p-compras" hidden>
     <h1>🛒 Mis compras</h1>
     <p class="sub">Escribe todo junto: pollo 2$ · harina 850bs</p>
-    <div class="totales" aria-live="polite">
-      <span class="result-label">Llevas</span>
-      <b id="tot-usd">$ 0,00</b>
-      <b id="tot-bs">0,00 Bs</b>
+    <div class="fijo" aria-live="polite">
+      <div class="totales presu">
+        <div class="presu-fila">
+          <label class="result-label" for="c-pres">Presupuesto</label>
+          <input id="c-pres" type="text" inputmode="decimal" placeholder="Bs (opcional)" autocomplete="off">
+        </div>
+        <span class="result-label" id="pres-conv"></span>
+        <div id="queda" hidden><span class="result-label" id="queda-t">Te queda</span> <b id="queda-bs"></b> · <b id="queda-div"></b></div>
+      </div>
+      <div class="totales">
+        <span class="result-label">Llevas</span>
+        <b id="tot-usd">$ 0,00</b>
+        <b id="tot-bs">0,00 Bs</b>
+      </div>
     </div>
     <div class="tabs">
       <button type="button" class="ctab" data-c="bcv">Dólar BCV</button>
@@ -613,6 +641,67 @@
         msgEl.textContent = 'No se pudo conectar. Se mantienen tus tasas guardadas.';
       }
       btn.disabled = false;
+      // El almanaque se pone al día con el mismo botón
+      actualizarHistorial(pedir).then(calculate);
+    }
+
+    // ---- Almanaque: historial del Banco Central, guardado para usarlo sin internet ----
+    const HIST_KEY = 'calc_historial';
+    let historial = {}; // { 'AAAA-MM-DD': [dólar, euro] } por fecha valor
+    try { historial = JSON.parse(localStorage.getItem(HIST_KEY)) || {}; } catch (e) {}
+
+    function leerHistorial(data) {
+      const lista = Array.isArray(data) ? data
+        : Object.values(data || {}).find(Array.isArray) || Object.entries(data || {}).map(([k, v]) => ({ effective_date: k, ...v }));
+      const out = {};
+      lista.forEach((x) => {
+        const f = String(x.effective_date || x.date || x.fecha || '').slice(0, 10);
+        const usd = Number(x.USD ?? x.usd), eur = Number(x.EUR ?? x.eur);
+        if (/^\d{4}-\d\d-\d\d$/.test(f) && usd > 0) out[f] = [usd, eur > 0 ? eur : 0];
+      });
+      return out;
+    }
+
+    async function actualizarHistorial(pedir) {
+      const ultimo = Object.keys(historial).sort().at(-1) || '';
+      // Solo se descarga cuando falta la última tasa (para no gastar datos)
+      if (!ultimo || ultimo < valor.bcv) {
+        for (const url of ['https://tasadelbcv.com/api/v1/history.json', 'https://bcv.today/api/v1/history.json']) {
+          try {
+            const nuevo = leerHistorial(await pedir(url));
+            if (Object.keys(nuevo).length < 2) continue;
+            historial = { ...historial, ...nuevo };
+            const n = [parseVeNumber(document.getElementById('rate-bcv').value), parseVeNumber(document.getElementById('rate-euro').value)];
+            if (valor.bcv && n[0] > 0) historial[valor.bcv] = [n[0], valor.euro === valor.bcv ? n[1] : (historial[valor.bcv]?.[1] || 0)];
+            localStorage.setItem(HIST_KEY, JSON.stringify(historial));
+            break;
+          } catch (e) {}
+        }
+      }
+      showAlmanaque();
+    }
+
+    // La tasa que corresponde a un día: si fue sábado, domingo o feriado, la del siguiente día bancario
+    function tasaDeFecha(fecha, mode) {
+      const col = mode === 'euro' ? 1 : 0;
+      const dia = Object.keys(historial).sort().find((f) => f >= fecha && historial[f][col] > 0);
+      const primero = Object.keys(historial).sort().find((f) => historial[f][col] > 0);
+      return dia && fecha >= primero ? { dia, tasa: historial[dia][col] } : null;
+    }
+
+    function showAlmanaque() {
+      const input = document.getElementById('h-fecha'), msg = document.getElementById('h-msg');
+      const dias = Object.keys(historial).sort();
+      document.getElementById('h-hoy').hidden = !input.value;
+      if (!dias.length) { msg.textContent = 'Toca Actualizar con internet para descargar el almanaque.'; return; }
+      input.min = dias[0];
+      input.max = dias.at(-1);
+      if (!input.value) { msg.textContent = `Almanaque guardado hasta el ${fechaLarga(dias.at(-1))}.`; return; }
+      if (currentMode === 'paralelo') { msg.textContent = '⚠️ El paralelo no tiene historial: se está usando la tasa guardada.'; return; }
+      const h = tasaDeFecha(input.value, currentMode);
+      msg.textContent = h
+        ? `📌 Usando la tasa ${modeConfig[currentMode].name} del ${fechaLarga(h.dia)} de ${h.dia.slice(0, 4)}: ${formatRate(h.tasa)} Bs`
+        : '⚠️ No hay tasa guardada para esa fecha.';
     }
 
     function updateLabels() {
@@ -636,7 +725,10 @@
       showRateStatus();
       const cfg = modeConfig[currentMode];
       const amount = parseVeNumber(document.getElementById('amount').value);
-      const rate = parseVeNumber(document.getElementById(cfg.id).value);
+      let rate = parseVeNumber(document.getElementById(cfg.id).value);
+      const fecha = document.getElementById('h-fecha').value;
+      if (fecha && currentMode !== 'paralelo') rate = tasaDeFecha(fecha, currentMode)?.tasa || 0;
+      showAlmanaque();
       const direction = document.getElementById('direction').value;
 
       const mainEl = document.getElementById('result-main');
@@ -644,7 +736,7 @@
 
       if (rate <= 0) {
         mainEl.textContent = direction === 'ves_to_rate' ? `${cfg.symbol} 0,00` : '0,00 Bs';
-        subEl.textContent = `Escribe primero la tasa de ${cfg.name} (ej. 50,25).`;
+        subEl.textContent = fecha ? 'No hay tasa para esa fecha.' : `Escribe primero la tasa de ${cfg.name} (ej. 50,25).`;
         return;
       }
 
@@ -691,6 +783,9 @@
       calculate();
     });
 
+    document.getElementById('h-fecha').addEventListener('input', calculate);
+    document.getElementById('h-fecha').addEventListener('change', calculate);
+    document.getElementById('h-hoy').addEventListener('click', () => { document.getElementById('h-fecha').value = ''; calculate(); });
     loadRates();
     calculate();
     document.addEventListener('visibilitychange', showRateStatus);
@@ -750,6 +845,19 @@
       $c('tot-usd').textContent = !falta && rate > 0 ? conSimbolo(total / rate, divisa) : SIMBOLO[divisa] + ' —';
       $c('tot-bs').textContent = !falta ? formatVeNumber(total) + ' Bs' : '— Bs';
 
+      // Presupuesto
+      const pres = parseVeNumber($c('c-pres').value);
+      try { localStorage.setItem('calc_presupuesto', $c('c-pres').value); } catch (e) {}
+      $c('pres-conv').textContent = pres > 0 && rate > 0 ? `= ${conSimbolo(pres / rate, divisa)} (${cfg.name})` : '';
+      $c('queda').hidden = !(pres > 0);
+      if (pres > 0) {
+        const queda = Math.round((pres - total) * 100) / 100;
+        $c('queda').classList.toggle('pasado', !falta && queda < 0);
+        $c('queda-t').textContent = !falta && queda < 0 ? 'Te pasas por' : 'Te queda';
+        $c('queda-bs').textContent = falta ? '— Bs' : formatVeNumber(Math.abs(queda)) + ' Bs';
+        $c('queda-div').textContent = !falta && rate > 0 ? conSimbolo(Math.abs(queda) / rate, divisa) : SIMBOLO[divisa] + ' —';
+      }
+
       const list = $c('c-list');
       list.textContent = '';
       cart.slice().reverse().forEach((i) => {
@@ -793,6 +901,9 @@
     document.querySelectorAll('.ctab').forEach((b) => {
       b.onclick = () => { document.querySelector(`.tab[data-mode="${b.dataset.c}"]`).click(); drawCart(); preview(); };
     });
+    try { $c('c-pres').value = localStorage.getItem('calc_presupuesto') || ''; } catch (e) {}
+    $c('c-pres').addEventListener('input', (e) => { puntosDeMiles(e); drawCart(); });
+
     $c('c-sync').onclick = async () => {
       $c('c-sync').disabled = true;
       $c('c-sync').textContent = 'Buscando tasas...';
