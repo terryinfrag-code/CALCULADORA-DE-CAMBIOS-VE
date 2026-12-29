@@ -241,7 +241,7 @@
     .wrap { width:100%; max-width:440px; }
     .wrap .app { max-width:none; }
     .vtab { padding:11px; border-radius:12px; border:1px solid var(--border); background:var(--card); color:var(--text); font-weight:700; cursor:pointer; }
-    .views { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:10px; }
+    .views { display:grid; grid-template-columns:1fr 1fr 1fr; gap:8px; margin-bottom:10px; }
     .views .vtab.on { background:var(--accent); color:var(--accent-text); border-color:var(--accent); }
     .hint { text-align:center; color:var(--muted); font-size:.76rem; margin:8px 0 0; }
     .from-right { animation:fr .25s ease; } .from-left { animation:fl .25s ease; }
@@ -271,6 +271,16 @@
     .dirs .dirb.on{border-color:var(--accent);background:var(--accent);color:var(--accent-text);opacity:1}
     .coin{display:grid;place-items:center;width:44px;height:44px;border-radius:50%;font-style:normal;font-size:1rem;font-weight:900;color:#5b3a00;background:radial-gradient(circle at 35% 30%,#fff3b0,#f5c542 55%,#c98f0a);box-shadow:inset 0 0 0 3px #a8780855,0 2px 6px #0006}
     .coin.bs{color:#0b2a44;background:radial-gradient(circle at 35% 30%,#fff,#cfd8e3 55%,#8fa0b5)}
+    .compras-n { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:10px; }
+    .compras-n button { border:1px solid var(--border); background:var(--input); color:var(--muted); border-radius:999px; padding:8px 14px; font-weight:700; font-size:.85rem; cursor:pointer; }
+    .compras-n button.on { background:var(--accent); border-color:var(--accent); color:var(--accent-text); }
+    .l-form { display:flex; gap:8px; }
+    .l-form input { flex:1; min-width:0; }
+    .l-form .btn { flex:0 0 58px; }
+    #l-list .item .info { cursor:pointer; padding:6px 0; }
+    #l-list .item.ya .info { text-decoration:line-through; opacity:.45; }
+    .pres-x { align-self:center; margin:6px auto 0; display:block; border:1px solid var(--border); background:var(--input); color:var(--muted); border-radius:999px; padding:6px 14px; font-size:.8rem; font-weight:700; cursor:pointer; }
+    .pres-x[hidden] { display:none; }
   </style>
 </head>
 <body>
@@ -278,6 +288,7 @@
   <div class="views">
     <button type="button" class="vtab on" id="v-cambio">💱 Cambio</button>
     <button type="button" class="vtab" id="v-compras">🛒 Compras</button>
+    <button type="button" class="vtab" id="v-lista">📝 Lista</button>
   </div>
   <div class="app" id="p-cambio">
     <h1>Calculadora de Bolívares</h1>
@@ -348,6 +359,7 @@
   <div class="app" id="p-compras" hidden>
     <h1>🛒 Mis compras</h1>
     <p class="sub">Escribe todo junto: pollo 2$ · harina 850bs</p>
+    <div class="compras-n" id="c-compras" role="group" aria-label="Tus compras"></div>
     <div class="fijo" aria-live="polite">
       <div class="totales presu">
         <div class="presu-fila">
@@ -355,12 +367,14 @@
           <input id="c-pres" type="text" inputmode="decimal" placeholder="Bs (opcional)" autocomplete="off">
         </div>
         <span class="result-label" id="pres-conv"></span>
+        <button type="button" class="pres-x" id="c-pres-x" hidden>✕ Borrar presupuesto</button>
         <div id="queda" hidden><span class="result-label" id="queda-t">Te queda</span> <b id="queda-bs"></b> · <b id="queda-div"></b></div>
       </div>
       <div class="totales">
-        <span class="result-label">Llevas</span>
+        <span class="result-label" id="llevas-t">Llevas</span>
         <b id="tot-usd">$ 0,00</b>
         <b id="tot-bs">0,00 Bs</b>
+        <span class="result-label" id="tot-todas" hidden></span>
       </div>
     </div>
     <div class="tabs">
@@ -383,7 +397,19 @@
       </div>
     </form>
     <div id="c-list"></div>
-    <button type="button" class="btn btn-secondary" id="c-clear" style="width:100%;margin-top:14px">🗑️ Vaciar lista</button>
+    <button type="button" class="btn btn-secondary" id="c-clear" style="width:100%;margin-top:14px">🗑️ Borrar esta compra</button>
+    <button type="button" class="btn btn-secondary" id="c-todo" style="width:100%;margin-top:8px" hidden>Empezar de cero (borrar todas)</button>
+  </div>
+  <div class="app" id="p-lista" hidden>
+    <h1>📝 Lista de mercado</h1>
+    <p class="sub">Anota lo que necesitas y tócalo cuando lo agarres</p>
+    <form id="l-form" class="l-form">
+      <input id="l-text" type="text" placeholder="Ej. harina" aria-label="Qué necesitas comprar" autocomplete="off" enterkeyhint="done">
+      <button type="submit" class="btn btn-primary">＋</button>
+    </form>
+    <div class="sync-msg" id="l-cuenta" style="margin:10px 0"></div>
+    <div id="l-list"></div>
+    <button type="button" class="btn btn-secondary" id="l-clear" style="width:100%;margin-top:14px" hidden>🧹 Quitar los marcados</button>
   </div>
   <p class="hint">Desliza hacia un lado para cambiar de pantalla</p>
   </div>
@@ -527,6 +553,31 @@
       return new Date(a, m - 1, d).toLocaleDateString('es-VE', { weekday: 'long', day: 'numeric', month: 'long' });
     }
 
+    // Cuál tasa toca hoy: la del día hasta las 12 de la noche.
+    // Sábado, domingo y feriados: la del siguiente día bancario publicado.
+    function diaVigente(dias) {
+      dias = [...dias].sort();
+      const hoy = hoyISO();
+      const [a, m, d] = hoy.split('-').map(Number);
+      const libre = [0, 6].includes(new Date(a, m - 1, d).getDay());
+      if (!libre && dias.includes(hoy)) return hoy;
+      return dias.find((f) => f > hoy) || dias.filter((f) => f <= hoy).pop() || '';
+    }
+
+    // Pone la tasa que toca usando lo guardado (sirve sin internet)
+    function aplicarVigente() {
+      const dia = diaVigente(Object.keys(historial));
+      if (!dia || dia < hoyISO()) return;
+      [['bcv', 0], ['euro', 1]].forEach(([mode, col]) => {
+        const n = historial[dia][col];
+        // Una tasa escrita a mano no se toca
+        if (!(n > 0) || !valor[mode] || valor[mode] === dia) return;
+        document.getElementById('rate-' + mode).value = formatRate(n);
+        valor[mode] = dia;
+        saveRates([mode]);
+      });
+    }
+
     function showRateStatus() {
       const el = document.getElementById('rate-status');
       if (!document.getElementById(modeConfig[currentMode].id).value.trim()) { el.textContent = ''; return; }
@@ -599,7 +650,9 @@
         let ultima = null;
         try {
           const r = await pedir('https://tasadelbcv.com/api/v1/rate.json');
-          ultima = r.next || r;
+          guardarPublicadas(r);
+          const dia = diaVigente(Object.keys(historial));
+          if (dia) ultima = { USD: historial[dia][0], EUR: historial[dia][1], effective_date: dia };
         } catch (e) {}
         await Promise.all([['bcv', 'USD', 'dolares/oficial', 'Dólar BCV'], ['euro', 'EUR', 'euros/oficial', 'Euro BCV']].map(async ([mode, moneda, ruta, nombre]) => {
           try {
@@ -612,7 +665,7 @@
             }
             if (!(n > 0)) throw new Error('Sin tasa');
             // Nunca cambiar una tasa guardada por una más vieja
-            if (valor[mode] && fecha < valor[mode]) throw new Error('Más vieja');
+            if (!(Number(ultima?.[moneda]) > 0) && valor[mode] && fecha < valor[mode]) throw new Error('Más vieja');
             poner(mode, n, fecha);
           } catch (err) {
             fallo.push(nombre);
@@ -665,7 +718,7 @@
     async function actualizarHistorial(pedir) {
       const ultimo = Object.keys(historial).sort().at(-1) || '';
       // Solo se descarga cuando falta la última tasa (para no gastar datos)
-      if (!ultimo || ultimo < valor.bcv) {
+      if (Object.keys(historial).length < 10 || ultimo < valor.bcv) {
         for (const url of ['https://tasadelbcv.com/api/v1/history.json', 'https://bcv.today/api/v1/history.json']) {
           try {
             const nuevo = leerHistorial(await pedir(url));
@@ -679,6 +732,42 @@
         }
       }
       showAlmanaque();
+    }
+
+    // Anota en el almanaque la tasa de hoy y la del próximo día, apenas el BCV las publica
+    function guardarPublicadas(r) {
+      Object.assign(historial, leerHistorial([r, r && r.next].filter(Boolean)));
+      try { localStorage.setItem(HIST_KEY, JSON.stringify(historial)); } catch (e) {}
+    }
+
+    async function traer(url) {
+      const corte = new AbortController(), t = setTimeout(() => corte.abort(), 12000);
+      try {
+        const res = await fetch(url, { cache: 'no-store', signal: corte.signal });
+        if (!res.ok) throw new Error('Sin respuesta');
+        return await res.json();
+      } finally { clearTimeout(t); }
+    }
+
+    // Revisa solo el almanaque (no cambia las tasas de la calculadora)
+    let consultando = false, consultado = 0;
+    async function consultarAlmanaque() {
+      if (consultando || !navigator.onLine || Date.now() - consultado < 60000) return;
+      consultando = true;
+      try { guardarPublicadas(await traer('https://tasadelbcv.com/api/v1/rate.json')); } catch (e) {}
+      const elegido = document.getElementById('h-fecha').value;
+      const falta = () => Object.keys(historial).length < 10 || (elegido && !tasaDeFecha(elegido, 'bcv'));
+      for (const url of ['https://tasadelbcv.com/api/v1/history.json', 'https://bcv.today/api/v1/history.json']) {
+        if (!falta()) break;
+        try {
+          historial = { ...historial, ...leerHistorial(await traer(url)) };
+          localStorage.setItem(HIST_KEY, JSON.stringify(historial));
+        } catch (e) {}
+      }
+      consultando = false;
+      consultado = Date.now();
+      aplicarVigente();
+      calculate();
     }
 
     // La tasa que corresponde a un día: si fue sábado, domingo o feriado, la del siguiente día bancario
@@ -695,13 +784,15 @@
       document.getElementById('h-hoy').hidden = !input.value;
       if (!dias.length) { msg.textContent = 'Toca Actualizar con internet para descargar el almanaque.'; return; }
       input.min = dias[0];
-      input.max = dias.at(-1);
+      // Se puede elegir hasta una semana adelante, aunque aún no esté guardada
+      const semana = new Date(Date.now() + 7 * 864e5).toISOString().slice(0, 10);
+      input.max = dias.at(-1) > semana ? dias.at(-1) : semana;
       if (!input.value) { msg.textContent = `Almanaque guardado hasta el ${fechaLarga(dias.at(-1))}.`; return; }
       if (currentMode === 'paralelo') { msg.textContent = '⚠️ El paralelo no tiene historial: se está usando la tasa guardada.'; return; }
       const h = tasaDeFecha(input.value, currentMode);
       msg.textContent = h
         ? `📌 Usando la tasa ${modeConfig[currentMode].name} del ${fechaLarga(h.dia)} de ${h.dia.slice(0, 4)}: ${formatRate(h.tasa)} Bs`
-        : '⚠️ No hay tasa guardada para esa fecha.';
+        : consultando ? 'Buscando esa tasa...' : `⚠️ Todavía no tengo la tasa de esa fecha. ${navigator.onLine ? 'Puede que aún no esté publicada.' : 'Conéctate a internet para buscarla.'}`;
     }
 
     function updateLabels() {
@@ -784,10 +875,18 @@
     });
 
     document.getElementById('h-fecha').addEventListener('input', calculate);
-    document.getElementById('h-fecha').addEventListener('change', calculate);
+    document.getElementById('h-fecha').addEventListener('change', () => {
+      const f = document.getElementById('h-fecha').value;
+      if (f && !tasaDeFecha(f, currentMode === 'euro' ? 'euro' : 'bcv')) { consultado = 0; consultarAlmanaque(); }
+      calculate();
+    });
+    addEventListener('online', () => { consultado = 0; consultarAlmanaque(); });
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) { aplicarVigente(); calculate(); consultarAlmanaque(); } });
     document.getElementById('h-hoy').addEventListener('click', () => { document.getElementById('h-fecha').value = ''; calculate(); });
     loadRates();
+    aplicarVigente();
     calculate();
+    consultarAlmanaque();
     document.addEventListener('visibilitychange', showRateStatus);
 
     // Permite usar la app sin internet
@@ -799,6 +898,13 @@
     const $c = (id) => document.getElementById(id);
     let cart = [];
     try { const d = JSON.parse(localStorage.getItem(CART_KEY)); if (Array.isArray(d)) cart = d; } catch (e) {}
+
+    // Varias compras (locales) que salen de un mismo presupuesto
+    const N_KEY = 'calc_compras_n';
+    let grupos = [1], actual = 1;
+    try { const d = JSON.parse(localStorage.getItem(N_KEY)); if (d && d.grupos.length) { grupos = d.grupos; actual = d.actual; } } catch (e) {}
+    cart.forEach((i) => { if (!i.c) i.c = 1; if (!grupos.includes(i.c)) grupos.push(i.c); });
+    if (!grupos.includes(actual)) actual = grupos[0];
 
     // Las compras en dólares usan el último dólar elegido (BCV o paralelo)
     let dolar = 'bcv';
@@ -839,17 +945,45 @@
 
       // Cada producto pasa a bolívares con la tasa de su moneda
       const aBs = (n, cur) => cur === 'bs' ? n : n * tasaDe(cur === 'eur' ? 'euro' : dolar);
-      let total = 0, falta = false;
-      cart.forEach((i) => { const v = aBs(i.price * i.qty, i.cur); if (i.cur !== 'bs' && !(v > 0)) falta = true; total += v; });
+      let total = 0, falta = false, deEsta = 0;
+      cart.forEach((i) => { const v = aBs(i.price * i.qty, i.cur); if (i.cur !== 'bs' && !(v > 0)) falta = true; total += v; if (i.c === actual) deEsta += v; });
       const divisa = currentMode === 'euro' ? 'eur' : 'usd';
-      $c('tot-usd').textContent = !falta && rate > 0 ? conSimbolo(total / rate, divisa) : SIMBOLO[divisa] + ' —';
-      $c('tot-bs').textContent = !falta ? formatVeNumber(total) + ' Bs' : '— Bs';
+      const enDivisa = (bs) => !falta && rate > 0 ? conSimbolo(bs / rate, divisa) : SIMBOLO[divisa] + ' —';
+      const enBs = (bs) => !falta ? formatVeNumber(bs) + ' Bs' : '— Bs';
+      const varias = grupos.length > 1;
+      $c('llevas-t').textContent = varias ? `Llevas en la compra ${actual}` : 'Llevas';
+      $c('tot-usd').textContent = enDivisa(deEsta);
+      $c('tot-bs').textContent = enBs(deEsta);
+      $c('tot-todas').hidden = !varias;
+      $c('tot-todas').textContent = `Todas las compras: ${enBs(total)} · ${enDivisa(total)}`;
+      $c('c-todo').hidden = !varias;
+
+      try { localStorage.setItem(N_KEY, JSON.stringify({ grupos, actual })); } catch (e) {}
+      const barra = $c('c-compras');
+      barra.textContent = '';
+      grupos.forEach((n) => {
+        const b = document.createElement('button');
+        b.type = 'button'; b.textContent = 'Compra ' + n; b.className = n === actual ? 'on' : '';
+        b.onclick = () => { actual = n; drawCart(); };
+        barra.appendChild(b);
+      });
+      const mas = document.createElement('button');
+      mas.type = 'button'; mas.textContent = '＋ Nueva compra';
+      mas.onclick = () => {
+        // Si hay una compra vacía, se usa esa en vez de crear otra
+        const vacia = grupos.find((n) => !cart.some((i) => i.c === n));
+        actual = vacia || Math.max(...grupos) + 1;
+        if (!vacia) grupos.push(actual);
+        drawCart();
+      };
+      barra.appendChild(mas);
 
       // Presupuesto
       const pres = parseVeNumber($c('c-pres').value);
       try { localStorage.setItem('calc_presupuesto', $c('c-pres').value); } catch (e) {}
       $c('pres-conv').textContent = pres > 0 && rate > 0 ? `= ${conSimbolo(pres / rate, divisa)} (${cfg.name})` : '';
       $c('queda').hidden = !(pres > 0);
+      $c('c-pres-x').hidden = !$c('c-pres').value;
       if (pres > 0) {
         const queda = Math.round((pres - total) * 100) / 100;
         $c('queda').classList.toggle('pasado', !falta && queda < 0);
@@ -860,7 +994,7 @@
 
       const list = $c('c-list');
       list.textContent = '';
-      cart.slice().reverse().forEach((i) => {
+      cart.filter((i) => i.c === actual).reverse().forEach((i) => {
         const sub = i.price * i.qty;
         const bs = aBs(sub, i.cur);
         const otro = i.cur === 'bs' ? (rate > 0 ? conSimbolo(sub / rate, divisa) : '') : bs > 0 ? conSimbolo(bs, 'bs') : '';
@@ -894,14 +1028,22 @@
     $c('c-form').addEventListener('submit', (e) => {
       e.preventDefault();
       const item = leer($c('c-text').value);
-      if (item) { cart.push(item); $c('c-text').value = ''; drawCart(); preview(); }
+      if (item) { item.c = actual; cart.push(item); $c('c-text').value = ''; drawCart(); preview(); }
       $c('c-text').focus();
     });
-    $c('c-clear').onclick = () => { if (cart.length && confirm('¿Vaciar toda la lista?')) { cart = []; drawCart(); } };
+    $c('c-clear').onclick = () => {
+      const hay = cart.some((i) => i.c === actual);
+      if ((!hay && grupos.length === 1) || (hay && !confirm(`¿Borrar la compra ${actual}?`))) return;
+      cart = cart.filter((i) => i.c !== actual);
+      if (grupos.length > 1) { grupos = grupos.filter((n) => n !== actual); actual = grupos.at(-1); }
+      drawCart();
+    };
+    $c('c-todo').onclick = () => { if (confirm('¿Borrar TODAS las compras?')) { cart = []; grupos = [1]; actual = 1; drawCart(); } };
     document.querySelectorAll('.ctab').forEach((b) => {
       b.onclick = () => { document.querySelector(`.tab[data-mode="${b.dataset.c}"]`).click(); drawCart(); preview(); };
     });
     try { $c('c-pres').value = localStorage.getItem('calc_presupuesto') || ''; } catch (e) {}
+    $c('c-pres-x').onclick = () => { $c('c-pres').value = ''; drawCart(); };
     $c('c-pres').addEventListener('input', (e) => { puntosDeMiles(e); drawCart(); });
 
     $c('c-sync').onclick = async () => {
@@ -921,25 +1063,64 @@
       drawCart();
     });
 
-    function show(compras) {
-      if ($c('p-compras').hidden === !compras) return;
-      $c('p-compras').hidden = !compras;
-      $c('p-cambio').hidden = compras;
-      $c('v-compras').classList.toggle('on', compras);
-      $c('v-cambio').classList.toggle('on', !compras);
-      const panel = $c(compras ? 'p-compras' : 'p-cambio');
+    const VISTAS = ['cambio', 'compras', 'lista'];
+    let vista = 0;
+    function show(n) {
+      if (n === vista || n < 0 || n >= VISTAS.length) return;
+      const antes = vista; vista = n;
+      VISTAS.forEach((v, k) => { $c('p-' + v).hidden = k !== n; $c('v-' + v).classList.toggle('on', k === n); });
+      const panel = $c('p-' + VISTAS[n]);
       panel.classList.remove('from-left', 'from-right');
-      panel.classList.add(compras ? 'from-right' : 'from-left');
-      if (compras) drawCart(); else calculate();
+      panel.classList.add(n > antes ? 'from-right' : 'from-left');
+      if (n === 1) drawCart(); else if (n === 0) calculate();
     }
-    $c('v-cambio').onclick = () => show(false);
-    $c('v-compras').onclick = () => show(true);
+    VISTAS.forEach((v, k) => { $c('v-' + v).onclick = () => show(k); });
+
+    // ---- Lista de mercado ----
+    const LISTA_KEY = 'calc_lista';
+    let lista = [];
+    try { const d = JSON.parse(localStorage.getItem(LISTA_KEY)); if (Array.isArray(d)) lista = d; } catch (e) {}
+    function drawLista() {
+      try { localStorage.setItem(LISTA_KEY, JSON.stringify(lista)); } catch (e) {}
+      const cont = $c('l-list');
+      cont.textContent = '';
+      // Lo que falta arriba, lo marcado abajo
+      [...lista.filter((i) => !i.ya), ...lista.filter((i) => i.ya)].forEach((i) => {
+        const row = document.createElement('div');
+        row.className = 'item' + (i.ya ? ' ya' : '');
+        const info = document.createElement('div');
+        info.className = 'info';
+        info.setAttribute('role', 'checkbox');
+        info.setAttribute('aria-checked', !!i.ya);
+        info.textContent = (i.ya ? '✅ ' : '⬜ ') + i.n;
+        info.onclick = () => { i.ya = !i.ya; drawLista(); };
+        const x = document.createElement('button');
+        x.type = 'button'; x.textContent = '✕'; x.setAttribute('aria-label', 'Quitar ' + i.n);
+        x.onclick = () => { lista = lista.filter((o) => o !== i); drawLista(); };
+        row.append(info, x);
+        cont.appendChild(row);
+      });
+      const faltan = lista.filter((i) => !i.ya).length;
+      $c('l-cuenta').textContent = !lista.length ? 'Tu lista está vacía.' : faltan ? `Te faltan ${faltan} de ${lista.length}` : '¡Ya tienes todo! 🎉';
+      $c('l-clear').hidden = faltan === lista.length;
+    }
+    $c('l-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      // Se pueden anotar varias cosas separadas por comas
+      $c('l-text').value.split(',').map((t) => t.trim()).filter(Boolean).forEach((t) => lista.push({ n: t[0].toUpperCase() + t.slice(1) }));
+      $c('l-text').value = '';
+      drawLista();
+      $c('l-text').focus();
+    });
+    $c('l-clear').onclick = () => { lista = lista.filter((i) => !i.ya); drawLista(); };
+    drawLista();
+
     let x0 = null, y0 = 0;
     document.addEventListener('touchstart', (e) => { x0 = e.target.closest('input, select') ? null : e.touches[0].clientX; y0 = e.touches[0].clientY; }, { passive: true });
     document.addEventListener('touchend', (e) => {
       if (x0 === null) return;
       const dx = e.changedTouches[0].clientX - x0, dy = e.changedTouches[0].clientY - y0;
-      if (Math.abs(dx) > 70 && Math.abs(dx) > Math.abs(dy) * 1.5) show(dx < 0);
+      if (Math.abs(dx) > 70 && Math.abs(dx) > Math.abs(dy) * 1.5) show(vista + (dx < 0 ? 1 : -1));
     }, { passive: true });
     drawCart();
   </script>
