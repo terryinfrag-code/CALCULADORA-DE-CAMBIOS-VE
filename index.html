@@ -281,6 +281,21 @@
     #l-list .item.ya .info { text-decoration:line-through; opacity:.45; }
     .pres-x { align-self:center; margin:6px auto 0; display:block; border:1px solid var(--border); background:var(--input); color:var(--muted); border-radius:999px; padding:6px 14px; font-size:.8rem; font-weight:700; cursor:pointer; }
     .pres-x[hidden] { display:none; }
+    #cal { margin-top:8px; border:1px solid var(--border); border-radius:12px; padding:8px; background:var(--input); }
+    .cal-nav { display:flex; align-items:center; gap:4px; margin-bottom:6px; }
+    .cal-nav b { flex:1; text-align:center; font-size:.9rem; }
+    .cal-nav b::first-letter { text-transform:uppercase; }
+    .cal-nav button { width:34px; height:34px; border-radius:8px; border:1px solid var(--border); background:var(--card); color:var(--text); font-size:1.1rem; cursor:pointer; }
+    .cal-dias { display:grid; grid-template-columns:repeat(7,1fr); gap:3px; text-align:center; }
+    .cal-dias span { font-size:.72rem; color:var(--muted); font-weight:700; padding:4px 0; }
+    .cal-dias button { aspect-ratio:1; border-radius:8px; border:1px solid transparent; background:none; color:var(--text); font-size:.9rem; cursor:pointer; padding:0; }
+    .cal-dias button.finde { opacity:.55; }
+    .cal-dias button.fer { background:#dc2626; color:#fff; font-weight:800; opacity:1; }
+    .cal-dias button.hoy { border-color:var(--muted); }
+    .cal-dias button.sel { border:2px solid var(--accent); }
+    .cal-nota { font-size:.72rem; color:var(--muted); margin-top:6px; }
+    .cal-nota i { display:inline-block; width:10px; height:10px; border-radius:3px; background:#dc2626; }
+    .cal-fer { margin-top:8px; font-size:.82rem; color:#f87171; font-weight:700; }
   </style>
 </head>
 <body>
@@ -348,8 +363,15 @@
     </div>
     <div class="almanaque">
       <div class="field" style="margin-bottom:8px">
-        <label for="h-fecha">📅 Calcular con la tasa BCV de otra fecha</label>
-        <input id="h-fecha" type="date">
+        <label for="h-abrir">📅 Calcular con la tasa BCV de otra fecha</label>
+        <input id="h-fecha" type="hidden">
+        <button type="button" class="btn btn-secondary" id="h-abrir" style="width:100%" aria-expanded="false">Elegir fecha</button>
+        <div id="cal" hidden>
+          <div class="cal-nav"><button type="button" data-m="-12" aria-label="Año anterior">«</button><button type="button" data-m="-1" aria-label="Mes anterior">‹</button><b id="cal-mes"></b><button type="button" data-m="1" aria-label="Mes siguiente">›</button><button type="button" data-m="12" aria-label="Año siguiente">»</button></div>
+          <div class="cal-dias" id="cal-dias"></div>
+          <div class="cal-nota"><i></i> Feriado o bancario 2027 (Sudeban)</div>
+        </div>
+        <div class="cal-fer" id="h-feriado" hidden></div>
       </div>
       <div class="sync-msg" id="h-msg" style="margin:0"></div>
       <button type="button" class="btn btn-secondary" id="h-hoy" style="width:100%;margin-top:8px" hidden>↩️ Volver a la tasa de hoy</button>
@@ -401,7 +423,7 @@
     <button type="button" class="btn btn-secondary" id="c-todo" style="width:100%;margin-top:8px" hidden>Empezar de cero (borrar todas)</button>
   </div>
   <div class="app" id="p-lista" hidden>
-    <h1>📝 Lista de mercado</h1>
+    <h1>📝 Lista</h1>
     <p class="sub">Anota lo que necesitas y tócalo cuando lo agarres</p>
     <form id="l-form" class="l-form">
       <input id="l-text" type="text" placeholder="Ej. harina" aria-label="Qué necesitas comprar" autocomplete="off" enterkeyhint="done">
@@ -778,7 +800,67 @@
       return dia && fecha >= primero ? { dia, tasa: historial[dia][col] } : null;
     }
 
+    // Días sin banco en 2027 (calendario de Sudeban); los trasladados van en su lunes
+    const FERIADOS = {
+      '2027-01-01':'Año Nuevo','2027-01-11':'Día de Reyes','2027-01-18':'Divina Pastora',
+      '2027-02-08':'Carnaval','2027-02-09':'Carnaval',
+      '2027-03-19':'San José','2027-03-25':'Jueves Santo','2027-03-26':'Viernes Santo',
+      '2027-04-19':'19 de Abril','2027-05-10':'Ascensión del Señor','2027-05-31':'Corpus Christi',
+      '2027-06-24':'Batalla de Carabobo','2027-06-28':'San Pedro y San Pablo','2027-07-05':'Día de la Independencia',
+      '2027-10-12':'Resistencia Indígena','2027-10-25':'José Gregorio Hernández',
+      '2027-11-01':'Todos los Santos','2027-11-22':'Virgen de Chiquinquirá',
+      '2027-12-13':'Inmaculada Concepción','2027-12-24':'Nochebuena','2027-12-31':'Fin de Año'
+    };
+    let calMes = ''; // 'AAAA-MM' que se está viendo
+    function pintarCal() {
+      const elegido = document.getElementById('h-fecha').value;
+      const fer = document.getElementById('h-feriado');
+      fer.hidden = !FERIADOS[elegido];
+      fer.textContent = FERIADOS[elegido] ? `🔴 Feriado: ${FERIADOS[elegido]}. Se usa la tasa del siguiente día bancario.` : '';
+      document.getElementById('h-abrir').textContent = elegido ? `${fechaLarga(elegido)} de ${elegido.slice(0, 4)}` : 'Elegir fecha';
+      if (document.getElementById('cal').hidden) return;
+      const primero = (Object.keys(historial).sort()[0] || hoyISO()).slice(0, 7);
+      if (calMes < primero) calMes = primero;
+      if (calMes > '2027-12') calMes = '2027-12';
+      const [a, m] = calMes.split('-').map(Number);
+      document.getElementById('cal-mes').textContent = new Date(a, m - 1, 1).toLocaleDateString('es-VE', { month: 'long', year: 'numeric' });
+      const cont = document.getElementById('cal-dias');
+      cont.textContent = '';
+      ['L', 'M', 'M', 'J', 'V', 'S', 'D'].forEach((d) => { const s = document.createElement('span'); s.textContent = d; cont.appendChild(s); });
+      for (let k = (new Date(a, m - 1, 1).getDay() + 6) % 7; k > 0; k--) cont.appendChild(document.createElement('i'));
+      for (let d = 1; d <= new Date(a, m, 0).getDate(); d++) {
+        const f = `${calMes}-${String(d).padStart(2, '0')}`;
+        const b = document.createElement('button');
+        b.type = 'button'; b.textContent = d; b.dataset.f = f;
+        const sem = new Date(a, m - 1, d).getDay();
+        b.className = [FERIADOS[f] ? 'fer' : '', sem === 0 || sem === 6 ? 'finde' : '', f === hoyISO() ? 'hoy' : '', f === elegido ? 'sel' : ''].join(' ').trim();
+        if (FERIADOS[f]) b.title = FERIADOS[f];
+        b.onclick = () => {
+          const campo = document.getElementById('h-fecha');
+          campo.value = f;
+          document.getElementById('cal').hidden = true;
+          document.getElementById('h-abrir').setAttribute('aria-expanded', 'false');
+          campo.dispatchEvent(new Event('change'));
+        };
+        cont.appendChild(b);
+      }
+    }
+    document.getElementById('h-abrir').addEventListener('click', () => {
+      const cal = document.getElementById('cal');
+      cal.hidden = !cal.hidden;
+      document.getElementById('h-abrir').setAttribute('aria-expanded', !cal.hidden);
+      calMes = (document.getElementById('h-fecha').value || hoyISO()).slice(0, 7);
+      pintarCal();
+    });
+    document.querySelectorAll('.cal-nav button').forEach((b) => b.addEventListener('click', () => {
+      const [a, m] = calMes.split('-').map(Number);
+      const d = new Date(Date.UTC(a, m - 1 + Number(b.dataset.m), 1));
+      calMes = d.toISOString().slice(0, 7);
+      pintarCal();
+    }));
+
     function showAlmanaque() {
+      pintarCal();
       const input = document.getElementById('h-fecha'), msg = document.getElementById('h-msg');
       const dias = Object.keys(historial).sort();
       document.getElementById('h-hoy').hidden = !input.value;
@@ -906,8 +988,12 @@
     cart.forEach((i) => { if (!i.c) i.c = 1; if (!grupos.includes(i.c)) grupos.push(i.c); });
     if (!grupos.includes(actual)) actual = grupos[0];
 
+    // Cada compra recuerda su tasa: BCV, paralelo, euro o una propia de la tienda
+    let tasas = {};
+    try { tasas = JSON.parse(localStorage.getItem(N_KEY)).tasas || {}; } catch (e) {}
+    const tasaC = (n) => tasas[n] || (tasas[n] = { modo: 'bcv', propia: '' });
+
     // Las compras en dólares usan el último dólar elegido (BCV o paralelo)
-    let dolar = 'bcv';
     const tasaDe = (m) => parseVeNumber($c('rate-' + m).value);
     const SIMBOLO = { usd: '$', eur: '€', bs: 'Bs' };
     const conSimbolo = (n, cur) => cur === 'bs' ? formatVeNumber(n) + ' Bs' : SIMBOLO[cur] + ' ' + formatVeNumber(n);
@@ -926,7 +1012,7 @@
       const price = parseVeNumber(m[2]);
       if (!(price > 0)) return null;
       const k = (m[3] || m[1] || '').toLowerCase();
-      const divisa = currentMode === 'euro' ? 'eur' : 'usd';
+      const divisa = tasaC(actual).modo === 'euro' && !tasaC(actual).propia ? 'eur' : 'usd';
       const cur = k.startsWith('b') ? 'bs' : (k === '€' || k.startsWith('e')) ? 'eur' : k ? 'usd' : $c('c-def').value === 'bs' ? 'bs' : divisa;
       let name = (t.slice(0, m.index) + ' ' + t.slice(m.index + m[0].length)).replace(/\s+/g, ' ').trim() || 'Producto';
       return { name: name[0].toUpperCase() + name.slice(1), price, cur, qty };
@@ -934,20 +1020,27 @@
 
     function drawCart() {
       try { localStorage.setItem(CART_KEY, JSON.stringify(cart)); } catch (e) {}
-      if (currentMode !== 'euro') dolar = currentMode;
-      const cfg = modeConfig[currentMode];
-      const rate = tasaDe(currentMode);
-      document.querySelectorAll('.ctab').forEach((b) => b.classList.toggle('on', b.dataset.c === currentMode));
-      $c('c-rate-label').textContent = `Tasa ${cfg.name} (Bs)`;
-      if (document.activeElement !== $c('c-rate')) $c('c-rate').value = $c(cfg.id).value;
-      const hoy = new Date().toDateString() === new Date(dates[currentMode]).toDateString() || (currentMode !== 'paralelo' && valor[currentMode] && valor[currentMode] >= hoyISO());
-      $c('c-aviso').textContent = !(rate > 0) ? '⚠️ Escribe la tasa o actualízala.' : hoy ? '✅ Tasa al día' : '⚠️ Esta tasa es de otro día.';
+      const t = tasaC(actual);
+      const cfg = modeConfig[t.modo];
+      const propia = parseVeNumber(t.propia);
+      const rate = t.propia ? propia : tasaDe(t.modo);
+      const nombre = t.propia ? 'Mi tasa' : cfg.name;
+      applyTheme(t.modo);
+      document.querySelectorAll('.ctab').forEach((b) => b.classList.toggle('on', !t.propia && b.dataset.c === t.modo));
+      $c('c-rate-label').textContent = t.propia ? 'Mi tasa (Bs)' : `Tasa ${cfg.name} (Bs)`;
+      if (document.activeElement !== $c('c-rate')) $c('c-rate').value = t.propia || $c(cfg.id).value;
+      const hoy = new Date().toDateString() === new Date(dates[t.modo]).toDateString() || (t.modo !== 'paralelo' && valor[t.modo] && valor[t.modo] >= hoyISO());
+      $c('c-aviso').textContent = !(rate > 0) ? '⚠️ Escribe la tasa o actualízala.' : t.propia ? `✍️ Tasa propia, solo para la compra ${actual}` : hoy ? '✅ Tasa al día' : '⚠️ Esta tasa es de otro día.';
 
-      // Cada producto pasa a bolívares con la tasa de su moneda
-      const aBs = (n, cur) => cur === 'bs' ? n : n * tasaDe(cur === 'eur' ? 'euro' : dolar);
+      // Cada producto pasa a bolívares con la tasa de SU compra
+      const aBs = (n, cur, c) => {
+        if (cur === 'bs') return n;
+        const x = tasaC(c);
+        return n * (x.propia ? parseVeNumber(x.propia) : tasaDe(cur === 'eur' ? 'euro' : x.modo));
+      };
       let total = 0, falta = false, deEsta = 0;
-      cart.forEach((i) => { const v = aBs(i.price * i.qty, i.cur); if (i.cur !== 'bs' && !(v > 0)) falta = true; total += v; if (i.c === actual) deEsta += v; });
-      const divisa = currentMode === 'euro' ? 'eur' : 'usd';
+      cart.forEach((i) => { const v = aBs(i.price * i.qty, i.cur, i.c); if (i.cur !== 'bs' && !(v > 0)) falta = true; total += v; if (i.c === actual) deEsta += v; });
+      const divisa = t.modo === 'euro' && !t.propia ? 'eur' : 'usd';
       const enDivisa = (bs) => !falta && rate > 0 ? conSimbolo(bs / rate, divisa) : SIMBOLO[divisa] + ' —';
       const enBs = (bs) => !falta ? formatVeNumber(bs) + ' Bs' : '— Bs';
       const varias = grupos.length > 1;
@@ -958,7 +1051,7 @@
       $c('tot-todas').textContent = `Todas las compras: ${enBs(total)} · ${enDivisa(total)}`;
       $c('c-todo').hidden = !varias;
 
-      try { localStorage.setItem(N_KEY, JSON.stringify({ grupos, actual })); } catch (e) {}
+      try { localStorage.setItem(N_KEY, JSON.stringify({ grupos, actual, tasas })); } catch (e) {}
       const barra = $c('c-compras');
       barra.textContent = '';
       grupos.forEach((n) => {
@@ -973,7 +1066,7 @@
         // Si hay una compra vacía, se usa esa en vez de crear otra
         const vacia = grupos.find((n) => !cart.some((i) => i.c === n));
         actual = vacia || Math.max(...grupos) + 1;
-        if (!vacia) grupos.push(actual);
+        if (!vacia) { tasas[actual] = { modo: t.modo, propia: '' }; grupos.push(actual); }
         drawCart();
       };
       barra.appendChild(mas);
@@ -981,7 +1074,7 @@
       // Presupuesto
       const pres = parseVeNumber($c('c-pres').value);
       try { localStorage.setItem('calc_presupuesto', $c('c-pres').value); } catch (e) {}
-      $c('pres-conv').textContent = pres > 0 && rate > 0 ? `= ${conSimbolo(pres / rate, divisa)} (${cfg.name})` : '';
+      $c('pres-conv').textContent = pres > 0 && rate > 0 ? `= ${conSimbolo(pres / rate, divisa)} (${nombre})` : '';
       $c('queda').hidden = !(pres > 0);
       $c('c-pres-x').hidden = !$c('c-pres').value;
       if (pres > 0) {
@@ -996,7 +1089,7 @@
       list.textContent = '';
       cart.filter((i) => i.c === actual).reverse().forEach((i) => {
         const sub = i.price * i.qty;
-        const bs = aBs(sub, i.cur);
+        const bs = aBs(sub, i.cur, i.c);
         const otro = i.cur === 'bs' ? (rate > 0 ? conSimbolo(sub / rate, divisa) : '') : bs > 0 ? conSimbolo(bs, 'bs') : '';
         const row = document.createElement('div');
         row.className = 'item';
@@ -1035,12 +1128,13 @@
       const hay = cart.some((i) => i.c === actual);
       if ((!hay && grupos.length === 1) || (hay && !confirm(`¿Borrar la compra ${actual}?`))) return;
       cart = cart.filter((i) => i.c !== actual);
+      delete tasas[actual];
       if (grupos.length > 1) { grupos = grupos.filter((n) => n !== actual); actual = grupos.at(-1); }
       drawCart();
     };
-    $c('c-todo').onclick = () => { if (confirm('¿Borrar TODAS las compras?')) { cart = []; grupos = [1]; actual = 1; drawCart(); } };
+    $c('c-todo').onclick = () => { if (confirm('¿Borrar TODAS las compras?')) { cart = []; grupos = [1]; actual = 1; tasas = {}; drawCart(); } };
     document.querySelectorAll('.ctab').forEach((b) => {
-      b.onclick = () => { document.querySelector(`.tab[data-mode="${b.dataset.c}"]`).click(); drawCart(); preview(); };
+      b.onclick = () => { tasas[actual] = { modo: b.dataset.c, propia: '' }; document.activeElement.blur(); drawCart(); preview(); };
     });
     try { $c('c-pres').value = localStorage.getItem('calc_presupuesto') || ''; } catch (e) {}
     $c('c-pres-x').onclick = () => { $c('c-pres').value = ''; drawCart(); };
@@ -1057,9 +1151,7 @@
     };
     $c('c-rate').addEventListener('input', (e) => {
       puntosDeMiles(e);
-      const campo = $c(modeConfig[currentMode].id);
-      campo.value = $c('c-rate').value;
-      campo.dispatchEvent(new Event('input'));
+      tasaC(actual).propia = $c('c-rate').value;
       drawCart();
     });
 
